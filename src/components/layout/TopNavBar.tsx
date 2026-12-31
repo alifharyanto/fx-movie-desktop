@@ -73,6 +73,15 @@ export function TopNavBar() {
       to: '/profile',
       active: location.pathname.startsWith('/profile'),
     },
+    ...(window.fxDesktop?.isElectron
+      ? [
+          {
+            label: 'Unduhan',
+            to: '/downloads',
+            active: location.pathname.startsWith('/downloads'),
+          },
+        ]
+      : []),
   ];
 
   const handleQueryChange = (val: string) => {
@@ -118,8 +127,8 @@ export function TopNavBar() {
                 className={`rounded-full px-3.5 py-1.5 text-[13px] transition-colors whitespace-nowrap ${
                   item.active
                     ? isLight
-                      ? 'bg-zinc-200 font-bold text-zinc-950'
-                      : 'bg-white/15 font-semibold text-white'
+                      ? 'fx-glass-pill bg-zinc-200 font-bold text-zinc-950'
+                      : 'fx-glass-pill bg-white/15 font-semibold text-white'
                     : isLight
                       ? 'text-zinc-600 hover:text-zinc-950'
                       : 'text-zinc-300 hover:text-white'
@@ -143,7 +152,7 @@ export function TopNavBar() {
                     : '/search',
                 );
               }}
-              className={`flex h-9 w-56 items-center gap-2.5 rounded-full border px-3.5 transition-all sm:w-72 ${
+              className={`fx-glass-surface flex h-9 w-56 items-center gap-2.5 rounded-full border px-3.5 transition-all sm:w-72 ${
                 isLight
                   ? 'border-zinc-300 bg-white'
                   : 'border-white/35 bg-black/90'

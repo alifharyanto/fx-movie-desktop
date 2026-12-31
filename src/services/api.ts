@@ -128,8 +128,10 @@ async function refreshAccessTokenSingleFlight(): Promise<string | null> {
       }
 
       if (!res.ok || !json.success || !json.data) {
-        clearAuthTokens();
-        onAuthExpiredCallback?.();
+        if (res.status === 401 || res.status === 403) {
+          clearAuthTokens();
+          onAuthExpiredCallback?.();
+        }
         return null;
       }
 
@@ -216,7 +218,7 @@ async function requestJson<T>(
   return { data: parsed.data as T, meta: parsed.meta };
 }
 
-export const apiGet = <T,>(path: string, options?: { auth?: boolean }) =>
+export const apiGet = <T,>(path: string, options?: { auth?: boolean; timeoutMs?: number }) =>
   requestJson<T>('GET', path, undefined, options);
 
 export const apiPost = <T,>(

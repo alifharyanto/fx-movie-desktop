@@ -27,6 +27,7 @@ declare global {
           events?: {
             onReady?: (e: { target: YtPlayerInstance }) => void;
             onStateChange?: (e: { target: YtPlayerInstance; data: number }) => void;
+            onError?: (e: { target: YtPlayerInstance; data: number }) => void;
           };
         },
       ) => YtPlayerInstance;
@@ -85,6 +86,7 @@ export function InlineTrailerPlayer({
   const [muted, setMuted] = useState(defaultMuted);
   const [progress, setProgress] = useState(0);
   const [replayCountdown, setReplayCountdown] = useState<number | null>(null);
+  const [embedError, setEmbedError] = useState<number | null>(null);
   const didJumpMiddleRef = useRef(false);
 
   const effectivePaused = paused || userPaused;
@@ -106,6 +108,7 @@ export function InlineTrailerPlayer({
     savedTimeRef.current = 0;
     didJumpMiddleRef.current = false;
     setProgress(0);
+    setEmbedError(null);
     clearReplay();
 
     const pickHighlightSecond = (dur: number): number => {
@@ -140,8 +143,14 @@ export function InlineTrailerPlayer({
           fs: 0,
         },
         events: {
+          onError: (ev) => {
+            if (!mounted) return;
+            setEmbedError(ev.data);
+            onPlayingChange?.(false);
+          },
           onReady: (ev) => {
             if (!mounted) return;
+            setEmbedError(null);
             if (!mutedRef.current) {
               ev.target.unMute();
               ev.target.setVolume(100);
@@ -235,6 +244,11 @@ export function InlineTrailerPlayer({
           },
         },
       });
+
+      const createdIframe = hostRef.current.querySelector('iframe');
+      if (createdIframe) {
+        createdIframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+      }
     });
 
     const progTimer = setInterval(() => {
@@ -374,6 +388,16 @@ export function InlineTrailerPlayer({
           <div className="absolute inset-x-0 bottom-0 h-1 bg-white/25">
             <div className="h-full bg-[#E50914]" style={{ width: `${Math.round(progress * 100)}%` }} />
           </div>
+        </div>
+      ) : null}
+
+      {embedError !== null ? (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/85 px-6 text-center">
+          <p className="text-sm font-medium text-zinc-300">
+            {embedError === 101 || embedError === 150
+              ? 'Trailer ini tidak diizinkan untuk diputar di luar YouTube.'
+              : 'Trailer tidak dapat dimuat saat ini.'}
+          </p>
         </div>
       ) : null}
 

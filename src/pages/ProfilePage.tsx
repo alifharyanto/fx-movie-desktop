@@ -1,4 +1,5 @@
 import {
+  Download,
   Heart,
   Info,
   LogOut,
@@ -86,11 +87,25 @@ export function ProfilePage() {
               {user.email}
             </p>
           </div>
-          <div className="flex items-center gap-2.5 pt-2">
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            {window.fxDesktop?.isElectron ? (
+              <button
+                type="button"
+                onClick={() => navigate('/downloads')}
+                className={`fx-glass-surface inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+                  isLight
+                    ? 'border-zinc-300 bg-white hover:bg-zinc-100'
+                    : 'border-white/15 bg-zinc-900 hover:bg-zinc-800'
+                }`}
+              >
+                <Download className="h-4 w-4" />
+                Unduhan
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => navigate('/settings')}
-              className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+              className={`fx-glass-surface inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition cursor-pointer ${
                 isLight
                   ? 'border-zinc-300 bg-white hover:bg-zinc-100'
                   : 'border-white/15 bg-zinc-900 hover:bg-zinc-800'

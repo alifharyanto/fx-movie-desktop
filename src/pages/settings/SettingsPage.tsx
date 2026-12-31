@@ -1,15 +1,12 @@
 import {
   ArrowLeft,
   ChevronRight,
-  Globe,
   Info,
   KeyRound,
   Laptop,
   Mail,
-  Moon,
+  Palette,
   RefreshCw,
-  SlidersHorizontal,
-  Sun,
   Trash2,
 } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
@@ -30,8 +27,7 @@ interface SessionItem {
 export function SettingsPage() {
   const navigate = useNavigate();
   const t = useT();
-  const { language, theme, heroAutoRotate, setLanguage, setTheme, setHeroAutoRotate } =
-    useSettingsStore();
+  const { language, theme } = useSettingsStore();
   const user = useAuthStore((s) => s.user);
   const isLight = theme === 'light';
 
@@ -59,8 +55,8 @@ export function SettingsPage() {
   }, []);
 
   const cardClass = isLight
-    ? 'rounded-xl border border-zinc-200 bg-white'
-    : 'rounded-xl border border-white/10 bg-[#121218]';
+    ? 'fx-glass-surface rounded-xl border border-zinc-200 bg-white'
+    : 'fx-glass-surface rounded-xl border border-white/10 bg-[#121218]';
 
   const rowClass = isLight
     ? 'flex items-center justify-between px-5 py-4 hover:bg-zinc-50 transition'
@@ -84,92 +80,27 @@ export function SettingsPage() {
           <h1 className="text-2xl font-extrabold">{t.settings.title}</h1>
         </div>
 
-        {/* 1. Tampilan & Kustomisasi */}
+        {/* 1. Personalisasi (ringkas: Tema, Liquid Glass, Bahasa & Selera Tontonan di dalam) */}
         <section className="space-y-2.5">
           <h2 className="px-1 text-xs font-bold uppercase tracking-wider text-zinc-500">
             {t.settings.appearance}
           </h2>
           <div className={`${cardClass} divide-y ${isLight ? 'divide-zinc-100' : 'divide-white/5'}`}>
-            <div className={rowClass}>
-              <div className="flex items-center gap-3">
-                <Globe className="h-5 w-5 text-zinc-400" />
-                <span className="text-sm font-medium">{t.settings.language}</span>
-              </div>
-              <div className="flex gap-1.5">
-                {(['id', 'en'] as const).map((lang) => (
-                  <button
-                    key={lang}
-                    type="button"
-                    onClick={() => setLanguage(lang)}
-                    className={`rounded-lg px-3 py-1 text-xs font-semibold cursor-pointer ${
-                      language === lang
-                        ? 'bg-[#E50914] text-white'
-                        : isLight
-                          ? 'bg-zinc-100 text-zinc-700'
-                          : 'bg-zinc-800 text-zinc-300'
-                    }`}
-                  >
-                    {lang === 'id' ? 'Indonesia' : 'English'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className={rowClass}>
-              <div className="flex items-center gap-3">
-                {isLight ? <Sun className="h-5 w-5 text-zinc-500" /> : <Moon className="h-5 w-5 text-zinc-400" />}
-                <span className="text-sm font-medium">{t.settings.theme}</span>
-              </div>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setTheme('dark')}
-                  className={`rounded-lg px-3 py-1 text-xs font-semibold cursor-pointer ${
-                    theme === 'dark' ? 'bg-[#E50914] text-white' : 'bg-zinc-200 text-zinc-700'
-                  }`}
-                >
-                  {t.settings.dark}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTheme('light')}
-                  className={`rounded-lg px-3 py-1 text-xs font-semibold cursor-pointer ${
-                    theme === 'light' ? 'bg-[#E50914] text-white' : 'bg-zinc-800 text-zinc-300'
-                  }`}
-                >
-                  {t.settings.light}
-                </button>
-              </div>
-            </div>
-
-            <div className={rowClass}>
-              <div>
-                <p className="text-sm font-medium">{t.settings.autoHero}</p>
-                <p className="text-xs text-zinc-500">{t.settings.autoHeroSub}</p>
-              </div>
-              <input
-                type="checkbox"
-                checked={heroAutoRotate}
-                onChange={(e) => setHeroAutoRotate(e.target.checked)}
-                className="h-4.5 w-4.5 accent-[#E50914] cursor-pointer"
-              />
-            </div>
-
             <button
               type="button"
-              onClick={() => navigate('/settings/personalization')}
+              onClick={() => navigate('/settings/customize')}
               className={`${rowClass} w-full text-left cursor-pointer`}
             >
               <div className="flex items-center gap-3">
-                <SlidersHorizontal className="h-5 w-5 text-[#E50914]" />
+                <Palette className="h-5 w-5 text-[#E50914]" />
                 <div>
                   <span className="block text-sm font-medium">
-                    {language === 'en' ? 'Taste Preferences' : 'Selera Tontonan'}
+                    {language === 'en' ? 'Personalization' : 'Personalisasi'}
                   </span>
                   <span className="block text-xs text-zinc-500">
                     {language === 'en'
-                      ? 'Manage or reset your home personalization'
-                      : 'Kelola, aktifkan, atau hapus personalisasi beranda'}
+                      ? 'Theme, Liquid Glass, Language & Taste Preferences'
+                      : 'Tema, Liquid Glass, Bahasa & Selera Tontonan'}
                   </span>
                 </div>
               </div>
@@ -246,7 +177,9 @@ export function SettingsPage() {
               <Laptop className="mt-0.5 h-5 w-5 text-zinc-400" />
               <div className="space-y-1 text-xs text-zinc-400">
                 <p className={`text-sm font-semibold ${isLight ? 'text-zinc-900' : 'text-white'}`}>
-                  {deviceInfo ? `${deviceInfo.hostname} (${deviceInfo.platform})` : 'Windows Desktop Browser'}
+                  {deviceInfo
+                    ? `${deviceInfo.hostname} (${deviceInfo.platform === 'win32' ? 'Windows' : deviceInfo.platform})`
+                    : 'Windows Desktop Browser'}
                 </p>
                 {deviceInfo ? (
                   <>

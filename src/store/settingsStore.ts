@@ -10,6 +10,7 @@ interface PersistedSettings {
   language?: AppLanguage;
   theme?: ThemeMode;
   heroAutoRotate?: boolean;
+  liquidGlassEnabled?: boolean;
 }
 
 function loadSettings(): PersistedSettings {
@@ -29,14 +30,22 @@ function saveSettings(s: PersistedSettings): void {
   }
 }
 
+function applyRootClasses(theme: ThemeMode, liquidGlassEnabled: boolean): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.classList.toggle('dark', theme === 'dark');
+  document.documentElement.classList.toggle('fx-liquid-glass', liquidGlassEnabled);
+}
+
 interface SettingsState {
   language: AppLanguage;
   theme: ThemeMode;
   heroAutoRotate: boolean;
+  liquidGlassEnabled: boolean;
   syncSettingsFromServer: () => Promise<void>;
   setLanguage: (lang: AppLanguage) => void;
   setTheme: (theme: ThemeMode) => void;
   setHeroAutoRotate: (value: boolean) => void;
+  setLiquidGlassEnabled: (value: boolean) => void;
 }
 
 function pushSettingsToServer(patch: {
@@ -49,14 +58,15 @@ function pushSettingsToServer(patch: {
 }
 
 const initial = loadSettings();
-if (typeof document !== 'undefined') {
-  document.documentElement.classList.toggle('dark', initial.theme !== 'light');
-}
+const initialTheme: ThemeMode = initial.theme === 'light' ? 'light' : 'dark';
+const initialGlass = Boolean(initial.liquidGlassEnabled);
+applyRootClasses(initialTheme, initialGlass);
 
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   language: initial.language === 'en' ? 'en' : 'id',
-  theme: initial.theme === 'light' ? 'light' : 'dark',
+  theme: initialTheme,
   heroAutoRotate: initial.heroAutoRotate ?? true,
+  liquidGlassEnabled: initialGlass,
 
   syncSettingsFromServer: async () => {
     try {
@@ -68,13 +78,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         };
       }>('/movies/me/settings');
       if (data.settings) {
+        const curGlass = get().liquidGlassEnabled;
         const next = {
-          language: data.settings.language === 'en' ? 'en' as const : 'id' as const,
-          theme: data.settings.theme === 'light' ? 'light' as const : 'dark' as const,
+          language: data.settings.language === 'en' ? ('en' as const) : ('id' as const),
+          theme: data.settings.theme === 'light' ? ('light' as const) : ('dark' as const),
           heroAutoRotate: Boolean(data.settings.heroAutoRotate),
+          liquidGlassEnabled: curGlass,
         };
         set(next);
-        document.documentElement.classList.toggle('dark', next.theme === 'dark');
+        applyRootClasses(next.theme, next.liquidGlassEnabled);
         saveSettings(next);
       }
     } catch {
@@ -89,7 +101,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
   setTheme: (theme) => {
     set({ theme });
-    document.documentElement.classList.toggle('dark', theme === 'dark');
+    applyRootClasses(theme, get().liquidGlassEnabled);
     saveSettings({ ...get(), theme });
     pushSettingsToServer({ theme });
   },
@@ -97,6 +109,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ heroAutoRotate });
     saveSettings({ ...get(), heroAutoRotate });
     pushSettingsToServer({ heroAutoRotate });
+  },
+  setLiquidGlassEnabled: (liquidGlassEnabled) => {
+    set({ liquidGlassEnabled });
+    applyRootClasses(get().theme, liquidGlassEnabled);
+    saveSettings({ ...get(), liquidGlassEnabled });
   },
 }));
 

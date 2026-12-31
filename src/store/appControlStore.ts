@@ -141,14 +141,20 @@ export function getUpdateUiState(
 ) {
   if (!config) return { isPauseBlocked: false, showOptionalModal: false };
 
+  const newer =
+    Boolean(config.latestVersion) && compareVersions(APP_INFO.version, config.latestVersion) < 0;
   const belowMin =
     Boolean(config.minVersion) && compareVersions(APP_INFO.version, config.minVersion) < 0;
-  if (config.updateMode === 'pause' || belowMin) {
+
+  // Jangan tampilkan blokir atau popup update bila versi aplikasi sudah >= latestVersion
+  if (!newer && !belowMin) {
+    return { isPauseBlocked: false, showOptionalModal: false };
+  }
+
+  if (belowMin || (config.updateMode === 'pause' && newer)) {
     return { isPauseBlocked: true, showOptionalModal: false };
   }
 
-  const newer =
-    Boolean(config.latestVersion) && compareVersions(APP_INFO.version, config.latestVersion) < 0;
   const showOptionalModal =
     (config.updateMode === 'optional' || newer) &&
     config.updateMode !== 'none' &&

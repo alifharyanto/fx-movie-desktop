@@ -6,6 +6,7 @@ import { OptionalUpdateModal } from '@/components/system/OptionalUpdateModal';
 import { UpdatePauseScreen } from '@/components/system/UpdatePauseScreen';
 import { BrandFMark } from '@/components/ui/BrandFMark';
 import { DetailPage } from '@/pages/DetailPage';
+import { DownloadsPage } from '@/pages/DownloadsPage';
 import { HomePage } from '@/pages/HomePage';
 import { LoginPage } from '@/pages/LoginPage';
 import { OnboardingPage } from '@/pages/OnboardingPage';
@@ -16,6 +17,7 @@ import { SearchPage } from '@/pages/SearchPage';
 import { AboutPage } from '@/pages/settings/AboutPage';
 import { ChangeEmailPage } from '@/pages/settings/ChangeEmailPage';
 import { ChangePasswordPage } from '@/pages/settings/ChangePasswordPage';
+import { CustomizePage } from '@/pages/settings/CustomizePage';
 import { DeleteAccountPage } from '@/pages/settings/DeleteAccountPage';
 import { PersonalizationPage } from '@/pages/settings/PersonalizationPage';
 import { SettingsPage } from '@/pages/settings/SettingsPage';
@@ -76,10 +78,12 @@ function AppShell() {
         <Route path="/" element={<HomePage />} />
         <Route path="/onboarding" element={<OnboardingPage />} />
         <Route path="/search" element={<SearchPage />} />
+        <Route path="/downloads" element={<DownloadsPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/detail/:type/:id" element={<DetailPage />} />
         <Route path="/player/:type/:id" element={<PlayerPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/settings/customize" element={<CustomizePage />} />
         <Route path="/settings/personalization" element={<PersonalizationPage />} />
         <Route path="/settings/about" element={<AboutPage />} />
         <Route path="/settings/change-password" element={<ChangePasswordPage />} />

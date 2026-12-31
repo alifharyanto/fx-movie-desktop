@@ -53,6 +53,31 @@ const EMPTY_USER: UserProfile = {
   timezone: 'Asia/Jakarta',
 };
 
+const CACHED_USER_KEY = '@fxmovie-desktop/cached-user';
+
+function saveCachedUser(user: UserProfile): void {
+  try {
+    window.localStorage.setItem(CACHED_USER_KEY, JSON.stringify(user));
+  } catch {}
+}
+
+function loadCachedUser(): UserProfile | null {
+  try {
+    const raw = window.localStorage.getItem(CACHED_USER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserProfile;
+    return parsed && typeof parsed.email === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearCachedUser(): void {
+  try {
+    window.localStorage.removeItem(CACHED_USER_KEY);
+  } catch {}
+}
+
 interface AuthState {
   isHydrated: boolean;
   isAuthenticated: boolean;
@@ -95,17 +120,28 @@ export const useAuthStore = create<AuthState>((set) => ({
       const accessToken = getStoredAccessToken();
       const refreshToken = getStoredRefreshToken();
       if (accessToken || refreshToken) {
+        const cachedUser = loadCachedUser();
+        if (cachedUser) {
+          set({ isAuthenticated: true, user: cachedUser });
+        }
         const { data } = await apiGet<{ user: BackendUserPayload }>('/users/me');
-        set({ isAuthenticated: true, user: mapUser(data.user) });
+        const freshUser = mapUser(data.user);
+        saveCachedUser(freshUser);
+        set({ isAuthenticated: true, user: freshUser });
       }
     } catch (err) {
       if (err instanceof ApiError && err.code === 'ACCOUNT_BANNED') {
         const reason = err.details?.reason?.[0] ?? null;
         useAppControlStore.getState().setBanned(true, reason);
         set({ isAuthenticated: false, user: EMPTY_USER });
-      } else {
+      } else if (err instanceof ApiError && err.status === 401) {
         clearAuthTokens();
+        clearCachedUser();
         set({ isAuthenticated: false, user: EMPTY_USER });
+      } else {
+        // Offline / timeout / 5xx: pertahankan sesi lokal!
+        const cachedUser = loadCachedUser();
+        set({ isAuthenticated: true, user: cachedUser ?? EMPTY_USER });
       }
     } finally {
       set({ isHydrated: true });
@@ -127,8 +163,10 @@ export const useAuthStore = create<AuthState>((set) => ({
       accessToken: string;
       refreshToken: string;
     }>('/auth/otp/login/verify', { challengeId, code }, { auth: false });
+    const user = mapUser(data.user);
     saveAuthTokens(data.accessToken, data.refreshToken);
-    set({ isAuthenticated: true, user: mapUser(data.user) });
+    saveCachedUser(user);
+    set({ isAuthenticated: true, user });
   },
 
   requestRegisterOtp: async (fullName, email, password) => {
@@ -146,8 +184,10 @@ export const useAuthStore = create<AuthState>((set) => ({
       accessToken: string;
       refreshToken: string;
     }>('/auth/otp/register/verify', { challengeId, code }, { auth: false });
+    const user = mapUser(data.user);
     saveAuthTokens(data.accessToken, data.refreshToken);
-    set({ isAuthenticated: true, user: mapUser(data.user) });
+    saveCachedUser(user);
+    set({ isAuthenticated: true, user });
   },
 
   registerWithEmail: async (fullName, email, password) => {
@@ -156,8 +196,10 @@ export const useAuthStore = create<AuthState>((set) => ({
       accessToken: string;
       refreshToken: string;
     }>('/auth/register', { fullName, email, password }, { auth: false });
+    const user = mapUser(data.user);
     saveAuthTokens(data.accessToken, data.refreshToken);
-    set({ isAuthenticated: true, user: mapUser(data.user) });
+    saveCachedUser(user);
+    set({ isAuthenticated: true, user });
   },
 
   requestEmailChangeOtp: async (newEmail, currentPassword) => {
@@ -173,7 +215,9 @@ export const useAuthStore = create<AuthState>((set) => ({
       challengeId,
       code,
     });
-    set({ user: mapUser(data.user) });
+    const user = mapUser(data.user);
+    saveCachedUser(user);
+    set({ user });
   },
 
   requestPasswordChangeOtp: async (currentPassword, newPassword) => {
@@ -202,6 +246,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   deleteAccount: async (payload) => {
     await apiDelete('/users/me', payload);
     clearAuthTokens();
+    clearCachedUser();
     set({ isAuthenticated: false, user: EMPTY_USER });
   },
 
@@ -211,7 +256,9 @@ export const useAuthStore = create<AuthState>((set) => ({
     const { data } = await apiPatch<{ user: BackendUserPayload }>('/users/me', {
       fullName: trimmed,
     });
-    set({ user: mapUser(data.user) });
+    const user = mapUser(data.user);
+    saveCachedUser(user);
+    set({ user });
   },
 
   logoutSession: async () => {
@@ -224,6 +271,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       // Abaikan
     }
     clearAuthTokens();
+    clearCachedUser();
     useAppControlStore.getState().clearBanState();
     useMediaStore.getState().resetUserData();
     set({ isAuthenticated: false, user: EMPTY_USER });

@@ -1,7 +1,11 @@
 import {
   ArrowLeft,
   Check,
+  CheckCircle2,
   Clock,
+  Download,
+  HardDrive,
+  Info,
   Loader2,
   Play,
   Plus,
@@ -12,6 +16,14 @@ import {
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { InlineTrailerPlayer } from '@/components/player/InlineTrailerPlayer';
+import { buildCreditsDisplayMeta } from '@/lib/creditsMeta';
+import { checkFxStreamAvailability } from '@/services/fxStream';
+import {
+  isOfflineDownloadSupportedDesktop,
+  listDesktopOfflineDownloads,
+  startDesktopOfflineDownload,
+  subscribeDesktopOfflineProgress,
+} from '@/services/offlineDownload';
 import {
   fetchTmdbDetail,
   fetchTmdbSeasonEpisodes,
@@ -23,10 +35,28 @@ import { useMediaStore } from '@/store/mediaStore';
 import { useSettingsStore, useT } from '@/store/settingsStore';
 import type { EpisodeItem, MediaDetail, MediaType } from '@/types';
 
+function PieProgressIcon({ percent, className = 'h-5 w-5' }: { percent: number; className?: string }) {
+  const rad = (Math.max(2, Math.min(100, percent)) / 100) * Math.PI * 2 - Math.PI / 2;
+  const x = 12 + 9 * Math.cos(rad);
+  const y = 12 + 9 * Math.sin(rad);
+  const largeArc = percent > 50 ? 1 : 0;
+  return (
+    <svg viewBox="0 0 24 24" className={`${className} shrink-0`}>
+      <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1.8" />
+      <path
+        d={`M12 12 L12 3 A9 9 0 ${largeArc} 1 ${x.toFixed(2)} ${y.toFixed(2)} Z`}
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
 export function DetailPage() {
   const { type = 'movie', id = '0' } = useParams();
   const navigate = useNavigate();
   const t = useT();
+  const language = useSettingsStore((s) => s.language);
+  const isEn = language === 'en';
   const theme = useSettingsStore((s) => s.theme);
   const isLight = theme === 'light';
 
@@ -150,8 +180,149 @@ export function DetailPage() {
     (x) => x.id === numericId && x.mediaType === mediaType,
   );
   const isLiked = likedKeys.includes(`${mediaType}:${numericId}`);
-  const isAvailable = true;
+  const [availability, setAvailability] = useState<{
+    available: boolean;
+    reason?: string;
+  }>({ available: true });
+
+  useEffect(() => {
+    if (!detail || !numericId) return;
+    let active = true;
+    setAvailability({ available: true });
+    checkFxStreamAvailability({
+      mediaType,
+      id: numericId,
+      season: selectedSeason || 1,
+      episode: 1,
+      releaseDate: detail.releaseDate,
+    })
+      .then((res) => {
+        if (!active) return;
+        setAvailability({ available: Boolean(res.available), reason: res.reason });
+      })
+      .catch(() => {
+        // Jangan salah mengunci tombol jika backend sedang sibuk
+      });
+    return () => {
+      active = false;
+    };
+  }, [detail, mediaType, numericId, selectedSeason]);
+
+  const isAvailable = availability.available;
   const ageRating = detail?.contentRating?.trim() || (detail?.adult ? '18+' : '13+');
+
+  // Offline download state per mediaKey (khusus Electron Desktop .exe, disembunyikan di desktop-web)
+  const canUseOfflineDownload = isOfflineDownloadSupportedDesktop();
+  const getMediaKeyFor = (seasonNum: number, episodeNum: number) =>
+    mediaType === 'movie'
+      ? `movie:${numericId}`
+      : `tv:${numericId}:s${seasonNum}e${episodeNum}`;
+  const downloadMediaKey = getMediaKeyFor(resumeSeason, resumeEpisode);
+  const [downloadedKeys, setDownloadedKeys] = useState<Record<string, boolean>>({});
+  const [downloadProgressMap, setDownloadProgressMap] = useState<Record<string, number>>({});
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const isDownloadedOffline = Boolean(downloadedKeys[downloadMediaKey]);
+  const downloadPercent =
+    typeof downloadProgressMap[downloadMediaKey] === 'number'
+      ? downloadProgressMap[downloadMediaKey]
+      : null;
+
+  useEffect(() => {
+    if (!canUseOfflineDownload || !numericId) return;
+    let active = true;
+    const prefix = mediaType === 'movie' ? `movie:${numericId}` : `tv:${numericId}:`;
+    void listDesktopOfflineDownloads().then((list) => {
+      if (!active) return;
+      const map: Record<string, boolean> = {};
+      for (const item of list) {
+        if (item.mediaKey === prefix || item.mediaKey.startsWith(prefix)) {
+          map[item.mediaKey] = true;
+        }
+      }
+      setDownloadedKeys(map);
+    });
+    const unsub = subscribeDesktopOfflineProgress((prog) => {
+      if (prog.mediaKey !== prefix && !prog.mediaKey.startsWith(prefix)) return;
+      if (prog.status === 'downloading') {
+        setDownloadProgressMap((prev) => ({ ...prev, [prog.mediaKey]: prog.percent ?? 0 }));
+        setDownloadError(null);
+      } else if (prog.status === 'completed') {
+        setDownloadProgressMap((prev) => {
+          const next = { ...prev };
+          delete next[prog.mediaKey];
+          return next;
+        });
+        setDownloadedKeys((prev) => ({ ...prev, [prog.mediaKey]: true }));
+        setDownloadError(null);
+      } else if (prog.status === 'cancelled') {
+        setDownloadProgressMap((prev) => {
+          const next = { ...prev };
+          delete next[prog.mediaKey];
+          return next;
+        });
+      } else if (prog.status === 'error') {
+        setDownloadProgressMap((prev) => {
+          const next = { ...prev };
+          delete next[prog.mediaKey];
+          return next;
+        });
+        setDownloadError(prog.error || 'Gagal mengunduh.');
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [canUseOfflineDownload, mediaType, numericId]);
+
+  const handleToggleDownload = async (targetSeason = resumeSeason, targetEpisode = resumeEpisode) => {
+    if (!detail || !canUseOfflineDownload) return;
+    const targetKey = getMediaKeyFor(targetSeason, targetEpisode);
+    if (typeof downloadProgressMap[targetKey] === 'number') {
+      // Jangan langsung membatalkan saat tombol ditekan ulang; arahkan ke halaman Unduhan
+      navigate('/downloads');
+      return;
+    }
+    if (downloadedKeys[targetKey]) {
+      navigate(`/player/${mediaType}/${detail.id}`, {
+        state: {
+          offline: true,
+          mediaKey: targetKey,
+          title: detail.title,
+          season: targetSeason,
+          episode: targetEpisode,
+          posterPath: detail.posterPath,
+          backdropPath: detail.backdropPath,
+        },
+      });
+      return;
+    }
+    setDownloadError(null);
+    setDownloadProgressMap((prev) => ({ ...prev, [targetKey]: 0 }));
+    try {
+      await startDesktopOfflineDownload({
+        id: detail.id,
+        mediaType: mediaType === 'movie' ? 'movie' : 'tv',
+        season: targetSeason,
+        episode: targetEpisode,
+        title: detail.title,
+        posterUrl: getTmdbImageUrl(detail.posterPath, 'w500'),
+        backdropUrl: getTmdbImageUrl(detail.backdropPath, 'w780'),
+        quality: '720p',
+        lang: useSettingsStore.getState().language,
+      });
+    } catch (err) {
+      setDownloadProgressMap((prev) => {
+        const next = { ...prev };
+        delete next[targetKey];
+        return next;
+      });
+      setDownloadError(err instanceof Error ? err.message : 'Gagal memulai unduhan.');
+    }
+  };
+
+  const mainEpisodeTag = isEpisodic ? ` S${resumeSeason}:E${resumeEpisode}` : '';
 
   const openPlayer = (opts?: { season?: number; episode?: number }) => {
     if (!detail || !isAvailable) return;
@@ -182,6 +353,11 @@ export function DetailPage() {
     if (recs.length > 0) return recs.slice(0, 12);
     return trending.filter((x) => x.id !== numericId).slice(0, 12);
   }, [detail?.recommendations, trending, numericId]);
+
+  const creditsMeta = useMemo(
+    () => (detail ? buildCreditsDisplayMeta(detail, ageRating, language) : null),
+    [detail, ageRating, language],
+  );
 
   if (loading && !detail) {
     return (
@@ -288,6 +464,46 @@ export function DetailPage() {
                       ? t.detail.continuePrefix
                       : t.detail.play}
                 </button>
+
+                {/* Tombol Unduh full-width tepat di bawah Putar (hanya Electron Desktop, bukan web) */}
+                {canUseOfflineDownload ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleDownload(resumeSeason, resumeEpisode)}
+                    className={`fx-glass-surface flex h-12 w-full items-center justify-center gap-2.5 rounded-lg text-sm font-bold transition cursor-pointer ${
+                      isLight
+                        ? 'bg-zinc-200 text-zinc-900 hover:bg-zinc-300'
+                        : 'bg-[#262629] text-white hover:bg-[#323236]'
+                    }`}
+                  >
+                    {downloadPercent !== null ? (
+                      <>
+                        <PieProgressIcon percent={downloadPercent} className="h-5 w-5" />
+                        <span>
+                          {isEn ? `Downloading${mainEpisodeTag}` : `Mengunduh${mainEpisodeTag}`} ({downloadPercent}%)
+                        </span>
+                      </>
+                    ) : isDownloadedOffline ? (
+                      <>
+                        <HardDrive className="h-5 w-5 text-emerald-400" />
+                        <span>
+                          {isEn ? `Downloaded${mainEpisodeTag} · Play Offline` : `Terunduh${mainEpisodeTag} · Putar Offline`}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="h-5 w-5" />
+                        <span>
+                          {isEn ? `Download${mainEpisodeTag}` : `Unduh${mainEpisodeTag}`}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                ) : null}
+
+                {downloadError ? (
+                  <p className="text-xs font-medium text-red-400">{downloadError}</p>
+                ) : null}
 
                 {activeProgress ? (
                   <div className="flex items-center gap-3">
@@ -431,26 +647,40 @@ export function DetailPage() {
         <div className="pt-6">
           {isEpisodic && activeTab === 'episodes' ? (
             <div className="space-y-5">
-              {detail.seasons.length > 1 ? (
-                <div className="flex flex-wrap gap-2">
-                  {detail.seasons.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => setSelectedSeason(s.seasonNumber)}
-                      className={`rounded-full border px-4 py-1.5 text-xs font-semibold cursor-pointer ${
-                        selectedSeason === s.seasonNumber
-                          ? 'border-[#E50914] bg-[#E50914] text-white'
-                          : isLight
-                            ? 'border-zinc-300 bg-white text-zinc-700'
-                            : 'border-white/15 bg-zinc-900 text-zinc-300'
-                      }`}
-                    >
-                      {s.name}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                {detail.seasons.length > 1 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {detail.seasons.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setSelectedSeason(s.seasonNumber)}
+                        className={`rounded-full border px-4 py-1.5 text-xs font-semibold cursor-pointer ${
+                          selectedSeason === s.seasonNumber
+                            ? 'border-[#E50914] bg-[#E50914] text-white'
+                            : isLight
+                              ? 'border-zinc-300 bg-white text-zinc-700'
+                              : 'border-white/15 bg-zinc-900 text-zinc-300'
+                        }`}
+                      >
+                        {s.name}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <h3 className="text-base font-bold">{detail.title}</h3>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setCastModalOpen(true)}
+                  aria-label={isEn ? 'Title info & credits' : 'Info & kredit tayangan'}
+                  className={`flex h-8 w-8 items-center justify-center rounded-full transition cursor-pointer ${
+                    isLight ? 'text-zinc-600 hover:bg-zinc-200' : 'text-zinc-300 hover:bg-white/10'
+                  }`}
+                >
+                  <Info className="h-5 w-5" />
+                </button>
+              </div>
 
               {loadingEpisodes ? (
                 <div className="py-10 text-center">
@@ -462,18 +692,35 @@ export function DetailPage() {
                     const thumb = getTmdbImageUrl(ep.stillPath || detail.backdropPath, 'w500');
                     const isActiveEp =
                       ep.seasonNumber === resumeSeason && ep.episodeNumber === resumeEpisode;
+                    const epKey = getMediaKeyFor(ep.seasonNumber, ep.episodeNumber);
+                    const epPct =
+                      typeof downloadProgressMap[epKey] === 'number'
+                        ? downloadProgressMap[epKey]
+                        : null;
+                    const epDone = Boolean(downloadedKeys[epKey]);
                     const durText = ep.runtime
                       ? ep.runtime >= 60
                         ? `${Math.floor(ep.runtime / 60)}j ${ep.runtime % 60}m`
                         : `${ep.runtime}m`
                       : '';
                     return (
-                      <button
+                      <div
                         key={ep.id}
-                        type="button"
-                        disabled={!isAvailable}
-                        onClick={() => openPlayer({ season: ep.seasonNumber, episode: ep.episodeNumber })}
-                        className={`group flex w-full items-center gap-5 px-4 py-5 text-left transition cursor-pointer first:rounded-t-xl last:rounded-b-xl disabled:opacity-60 ${
+                        role="button"
+                        tabIndex={isAvailable ? 0 : -1}
+                        aria-disabled={!isAvailable}
+                        onClick={() => {
+                          if (isAvailable) openPlayer({ season: ep.seasonNumber, episode: ep.episodeNumber });
+                        }}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && isAvailable) {
+                            e.preventDefault();
+                            openPlayer({ season: ep.seasonNumber, episode: ep.episodeNumber });
+                          }
+                        }}
+                        className={`group flex w-full items-center gap-5 px-4 py-5 text-left transition first:rounded-t-xl last:rounded-b-xl ${
+                          !isAvailable ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+                        } ${
                           isActiveEp
                             ? isLight
                               ? 'bg-zinc-200/80'
@@ -521,7 +768,40 @@ export function DetailPage() {
                             {ep.overview}
                           </p>
                         </div>
-                      </button>
+
+                        {canUseOfflineDownload ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleToggleDownload(ep.seasonNumber, ep.episodeNumber);
+                            }}
+                            title={
+                              epPct !== null
+                                ? `${isEn ? 'Downloading' : 'Mengunduh'} ${epPct}%`
+                                : epDone
+                                  ? isEn
+                                    ? `Play S${ep.seasonNumber}:E${ep.episodeNumber} offline`
+                                    : `Putar S${ep.seasonNumber}:E${ep.episodeNumber} offline`
+                                  : isEn
+                                    ? `Download S${ep.seasonNumber}:E${ep.episodeNumber}`
+                                    : `Unduh S${ep.seasonNumber}:E${ep.episodeNumber}`
+                            }
+                            aria-label={`Download S${ep.seasonNumber}:E${ep.episodeNumber}`}
+                            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition cursor-pointer ${
+                              isLight ? 'hover:bg-zinc-200 text-zinc-900' : 'hover:bg-white/10 text-white'
+                            }`}
+                          >
+                            {epPct !== null ? (
+                              <PieProgressIcon percent={epPct} className="h-6 w-6" />
+                            ) : epDone ? (
+                              <CheckCircle2 className="h-6 w-6 text-emerald-400" />
+                            ) : (
+                              <Download className="h-6 w-6" />
+                            )}
+                          </button>
+                        ) : null}
+                      </div>
                     );
                   })}
                 </div>
@@ -603,30 +883,113 @@ export function DetailPage() {
         </div>
       </div>
 
-      {/* Full-screen Cast Modal */}
-      {castModalOpen ? (
-        <div className="fixed inset-0 z-50 flex flex-col bg-[#141416] text-white">
-          <div className="flex items-center justify-between border-b border-white/10 px-8 py-5">
-            <h2 className="text-xl font-bold">{detail.title}</h2>
+      {/* Full-screen Netflix Credits & Details Modal */}
+      {castModalOpen && creditsMeta ? (
+        <div className="fixed inset-0 z-50 flex flex-col bg-[#1b1b1e] text-white">
+          <div className="flex items-center justify-between px-8 py-6">
+            <div className="w-10" />
+            <h2 className="truncate px-4 text-center text-xl font-extrabold tracking-tight sm:text-2xl">
+              {detail.title}
+            </h2>
             <button
               type="button"
               onClick={() => setCastModalOpen(false)}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
+              aria-label="Close"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25 cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto px-8 py-8">
-            <h3 className="mb-6 text-center text-lg font-extrabold">{t.detail.castTitle}</h3>
-            <div className="mx-auto max-w-md space-y-3 text-center">
-              {detail.cast.map((actor) => (
-                <p key={actor.id} className="text-base text-zinc-200">
-                  {actor.name}
-                  {actor.character ? (
-                    <span className="ml-2 text-xs text-zinc-500">({actor.character})</span>
-                  ) : null}
-                </p>
-              ))}
+          <div className="flex-1 overflow-y-auto px-8 pb-20 pt-2">
+            <div className="mx-auto flex max-w-lg flex-col items-center space-y-8 text-center">
+              {creditsMeta.directors.length > 0 ? (
+                <section className="space-y-2.5">
+                  <h3 className="text-lg font-extrabold text-white">
+                    {isEn ? 'Director' : 'Sutradara'}
+                  </h3>
+                  <div className="space-y-1.5">
+                    {creditsMeta.directors.map((name) => (
+                      <p key={name} className="text-base text-[#b3b3ba]">
+                        {name}
+                      </p>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              {creditsMeta.writers.length > 0 ? (
+                <section className="space-y-2.5">
+                  <h3 className="text-lg font-extrabold text-white">
+                    {isEn ? 'Writers' : 'Penulis'}
+                  </h3>
+                  <div className="space-y-1.5">
+                    {creditsMeta.writers.map((name) => (
+                      <p key={name} className="text-base text-[#b3b3ba]">
+                        {name}
+                      </p>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              <section className="flex flex-col items-center space-y-2.5">
+                <h3 className="text-lg font-extrabold text-white">
+                  {isEn ? 'Age Rating' : 'Peringkat Usia'}
+                </h3>
+                <span className="rounded bg-[#3d3d42] px-3 py-1 text-base font-semibold text-white">
+                  {creditsMeta.ageRating}
+                </span>
+                <p className="text-sm text-[#b3b3ba]">{creditsMeta.advisory}</p>
+              </section>
+
+              {(creditsMeta.originLabel || creditsMeta.genres.length > 0) ? (
+                <section className="space-y-2.5">
+                  <h3 className="text-lg font-extrabold text-white">
+                    {isEn ? 'Genres' : 'Genre'}
+                  </h3>
+                  <div className="space-y-1.5">
+                    {creditsMeta.originLabel ? (
+                      <p className="text-base text-[#b3b3ba]">{creditsMeta.originLabel}</p>
+                    ) : null}
+                    {creditsMeta.genres.map((g) => (
+                      <p key={g} className="text-base text-[#b3b3ba]">
+                        {g}
+                      </p>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              {creditsMeta.moodTags.length > 0 ? (
+                <section className="space-y-2.5">
+                  <h3 className="text-lg font-extrabold text-white">
+                    {isEn ? 'This title is' : 'Judul ini adalah'}
+                  </h3>
+                  <div className="space-y-1.5">
+                    {creditsMeta.moodTags.map((mood) => (
+                      <p key={mood} className="text-base text-[#b3b3ba]">
+                        {mood}
+                      </p>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              {detail.cast.length > 0 ? (
+                <section className="space-y-2.5 pt-2">
+                  <h3 className="text-lg font-extrabold text-white">{t.detail.castTitle}</h3>
+                  <div className="space-y-1.5">
+                    {detail.cast.map((actor) => (
+                      <p key={actor.id} className="text-base text-[#b3b3ba]">
+                        {actor.name}
+                        {actor.character ? (
+                          <span className="ml-2 text-xs text-zinc-500">({actor.character})</span>
+                        ) : null}
+                      </p>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
             </div>
           </div>
         </div>

@@ -42,3 +42,39 @@ body,
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* ===== Liquid Glass Mode (aktif saat toggle ON di Personalisasi) ===== */
+html.fx-liquid-glass header {
+  background: rgba(12, 12, 18, 0.46) !important;
+  backdrop-filter: blur(22px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(185%) !important;
+  border-bottom-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+html.fx-liquid-glass:not(.dark) header {
+  background: rgba(255, 255, 255, 0.56) !important;
+  border-bottom-color: rgba(0, 0, 0, 0.08) !important;
+}
+
+html.fx-liquid-glass .fx-glass-pill {
+  background: rgba(255, 255, 255, 0.14) !important;
+  backdrop-filter: blur(18px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(185%) !important;
+  border: 0 !important;
+}
+
+html.fx-liquid-glass:not(.dark) .fx-glass-pill {
+  background: rgba(18, 18, 24, 0.10) !important;
+}
+
+html.fx-liquid-glass .fx-glass-surface {
+  background: rgba(22, 22, 30, 0.48) !important;
+  backdrop-filter: blur(18px) saturate(175%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(175%) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+html.fx-liquid-glass:not(.dark) .fx-glass-surface {
+  background: rgba(255, 255, 255, 0.56) !important;
+  border-color: rgba(0, 0, 0, 0.10) !important;
+}
